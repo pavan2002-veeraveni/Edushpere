@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test.describe("EduSphere LMS End-to-End Browser Verification", () => {
   test("public landing catalog and certificate verification work end-to-end", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("link", { name: "EduSphere" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "EduSphere", exact: true })).toBeVisible();
     await expect(page.getByText("TypeScript & Distributed Systems Architecture")).toBeVisible();
 
     await page.getByRole("button", { name: "Verify", exact: true }).click();
@@ -21,7 +21,7 @@ test.describe("EduSphere LMS End-to-End Browser Verification", () => {
     await expect(page.getByRole("heading", { name: "Learner Dashboard" })).toBeVisible();
     await expect(page.getByText("Cloud-Native Containers & Kubernetes")).toBeVisible();
 
-    await page.getByRole("link", { name: "Certificates" }).click();
+    await page.getByRole("link", { name: "Certificates", exact: true }).click();
     await expect(page).toHaveURL(/\/certificates/);
     await expect(page.getByText("EDU-2026-DEMO000001")).toBeVisible();
   });
@@ -83,7 +83,7 @@ test.describe("EduSphere LMS End-to-End Browser Verification", () => {
     await page.getByRole("button", { name: "Create Learner Account" }).click();
 
     await expect(page).toHaveURL(/\/dashboard/);
-    await page.getByRole("link", { name: "Course Catalog" }).click();
+    await page.getByRole("link", { name: "Course Catalog", exact: true }).click();
     await expect(page).toHaveURL(/\/catalog/);
 
     await expect(page.getByText("Enterprise AI & RAG Engineering")).toBeVisible();
