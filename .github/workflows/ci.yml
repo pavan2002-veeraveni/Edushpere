@@ -153,7 +153,17 @@ jobs:
       - run: npm ci
       - run: pip install -r services/analytics/requirements.txt
       - run: npx playwright install chromium --with-deps
-      - name: Migrate, seed, build, boot full stack, and run Playwright E2E
+      - name: Migrate, seed, and build applications
+        env:
+          DATABASE_URL: postgresql://postgres:edusphere_ci_pass@localhost:5432/edusphere?schema=public
+          NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+        run: |
+          npm --workspace=apps/backend run prisma:generate
+          npm --workspace=apps/backend run prisma:migrate
+          npm --workspace=apps/backend run prisma:seed
+          npm run build
+      - name: Boot full stack and run Playwright E2E
         env:
           NODE_ENV: production
           PORT: "4000"
@@ -166,11 +176,6 @@ jobs:
           CORS_ORIGIN: http://localhost:3000
           COOKIE_SECURE: "false"
         run: |
-          npm --workspace=apps/backend run prisma:generate
-          npm --workspace=apps/backend run prisma:migrate
-          npm --workspace=apps/backend run prisma:seed
-          npm run build
-
           (cd services/analytics && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/analytics.log 2>&1) &
           P_ANALYTICS=$!
           (cd apps/backend && node dist/server.js >/tmp/backend.log 2>&1) &
@@ -187,7 +192,7 @@ jobs:
 
           READY=0
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:4000/api/v1/ready && curl -sf http://127.0.0.1:3000/api/health; then
+            if curl -sf http://127.0.0.1:8000/ready && curl -sf http://127.0.0.1:4000/api/v1/ready && curl -sf http://127.0.0.1:3000/api/health; then
               READY=1
               break
             fi
@@ -204,6 +209,14 @@ jobs:
             cat /tmp/analytics.log /tmp/backend.log /tmp/worker.log /tmp/frontend.log || true
             exit 1
           }
+      - name: Upload Playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-debug
+          path: |
+            test-results/
+            /tmp/*.log
 
   security-and-docker:
     name: Security Checks & Docker Image Builds
