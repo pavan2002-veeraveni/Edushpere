@@ -1,0 +1,1121 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum RoleName {
+  LEARNER
+  INSTRUCTOR
+  COURSE_AUTHOR
+  ASSESSOR
+  ADMIN
+}
+
+enum CourseLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum CourseStatus {
+  DRAFT
+  IN_REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+enum VersionStatus {
+  DRAFT
+  IN_REVIEW
+  PUBLISHED
+  SUPERSEDED
+}
+
+enum LessonType {
+  VIDEO
+  DOCUMENT
+  TEXT
+  MIXED
+}
+
+enum EnrollmentStatus {
+  PENDING_PAYMENT
+  ACTIVE
+  COMPLETED
+  DROPPED
+  SUSPENDED
+}
+
+enum ProgressStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+}
+
+enum ShowResultsPolicy {
+  IMMEDIATE
+  AFTER_SUBMIT
+  AFTER_DUE_DATE
+  NEVER
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+  EXPIRED
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  GRADED
+  RETURNED
+}
+
+enum GradeSourceType {
+  ASSESSMENT
+  ASSIGNMENT
+}
+
+enum GradeStatus {
+  FINAL
+  RE_EVALUATED
+}
+
+enum ReviewDecision {
+  APPROVED
+  CHANGES_REQUESTED
+}
+
+enum OutboxStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+enum JobStatus {
+  QUEUED
+  ACTIVE
+  COMPLETED
+  FAILED
+  DEAD_LETTER
+}
+
+enum IntegrationMode {
+  SANDBOX
+  MOCK
+  LIVE
+}
+
+// ==========================================
+// 1. AUTHENTICATION, USERS & RBAC
+// ==========================================
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  fullName     String     @map("full_name")
+  status       UserStatus @default(ACTIVE)
+  avatarUrl    String?    @map("avatar_url")
+  timezone     String     @default("UTC")
+  bio          String?
+  lastLoginAt  DateTime?  @map("last_login_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  userRoles               UserRole[]               @relation("UserRolesSubject")
+  assignedRoles           UserRole[]               @relation("UserRolesAssigner")
+  sessions                UserSession[]
+  refreshTokens           RefreshToken[]
+  passwordResetTokens     PasswordResetToken[]
+  createdCourses          Course[]                 @relation("CourseCreator")
+  courseAuthors           CourseAuthor[]
+  courseInstructors       CourseInstructor[]
+  courseVersions          CourseVersion[]
+  assessmentVersions      AssessmentVersion[]
+  enrollments             Enrollment[]
+  activityLogs            LearningActivityLog[]
+  attempts                AssessmentAttempt[]
+  submissions             AssignmentSubmission[]   @relation("SubmissionLearner")
+  assignedSubmissions     AssignmentSubmission[]   @relation("SubmissionAssessor")
+  rubricScores            RubricScore[]
+  grades                  Grade[]                  @relation("GradeLearner")
+  gradedEntries           Grade[]                  @relation("GradeAssessor")
+  feedbackEntries         Feedback[]
+  certificates            Certificate[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference?
+  auditLogs               AuditLog[]
+  courseChanges           CourseChangeHistory[]
+  contentReviews          ContentReviewRecord[]
+
+  @@index([status])
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        RoleName @unique
+  description String
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  description String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model UserRole {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  assignedBy String?  @map("assigned_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user           User  @relation("UserRolesSubject", fields: [userId], references: [id], onDelete: Cascade)
+  role           Role  @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  assignedByUser User? @relation("UserRolesAssigner", fields: [assignedBy], references: [id], onDelete: SetNull)
+
+  @@unique([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  id           String   @id @default(uuid()) @db.Uuid
+  roleId       String   @map("role_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  userAgent String?   @map("user_agent")
+  ipAddress String?   @map("ip_address")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId, revokedAt])
+  @@map("user_sessions")
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  sessionId    String    @map("session_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  familyId     String    @map("family_id") @db.Uuid
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  expiresAt    DateTime  @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session    UserSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  replacedBy RefreshToken?  @relation("RefreshTokenRotation", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces   RefreshToken[] @relation("RefreshTokenRotation")
+
+  @@index([familyId])
+  @@index([userId, revokedAt])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, usedAt])
+  @@map("password_reset_tokens")
+}
+
+// ==========================================
+// 2. COURSE MANAGEMENT & GOVERNANCE
+// ==========================================
+
+model CourseCategory {
+  id          String   @id @default(uuid()) @db.Uuid
+  slug        String   @unique
+  name        String
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  courses Course[]
+
+  @@map("course_categories")
+}
+
+model Course {
+  id                 String       @id @default(uuid()) @db.Uuid
+  slug               String       @unique
+  title              String
+  subtitle           String?
+  description        String
+  categoryId         String?      @map("category_id") @db.Uuid
+  createdById        String       @map("created_by_id") @db.Uuid
+  level              CourseLevel  @default(BEGINNER)
+  priceCents         Int          @default(0) @map("price_cents")
+  currency           String       @default("USD")
+  status             CourseStatus @default(DRAFT)
+  requireSequential  Boolean      @default(true) @map("require_sequential")
+  passingScorePct    Float        @default(70) @map("passing_score_pct")
+  estimatedHours     Float        @default(4) @map("estimated_hours")
+  thumbnailUrl       String?      @map("thumbnail_url")
+  publishedVersionId String?      @map("published_version_id") @db.Uuid
+  publishedAt        DateTime?    @map("published_at")
+  deletedAt          DateTime?    @map("deleted_at")
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+
+  category         CourseCategory?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  createdBy        User                  @relation("CourseCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  versions         CourseVersion[]
+  authors          CourseAuthor[]
+  instructors      CourseInstructor[]
+  prerequisites    CoursePrerequisite[]  @relation("CourseRequires")
+  requiredBy       CoursePrerequisite[]  @relation("PrerequisiteForCourse")
+  topics           Topic[]
+  enrollments      Enrollment[]
+  assessments      Assessment[]
+  questions        Question[]
+  assignments      Assignment[]
+  grades           Grade[]
+  certificates     Certificate[]
+  activityLogs     LearningActivityLog[]
+  changeHistory    CourseChangeHistory[]
+  reviewRecords    ContentReviewRecord[]
+
+  @@index([status, deletedAt])
+  @@index([categoryId])
+  @@map("courses")
+}
+
+model CourseVersion {
+  id            String        @id @default(uuid()) @db.Uuid
+  courseId      String        @map("course_id") @db.Uuid
+  versionNumber Int           @map("version_number")
+  status        VersionStatus @default(DRAFT)
+  changelog     String
+  snapshotJson  Json          @map("snapshot_json")
+  createdById   String        @map("created_by_id") @db.Uuid
+  publishedAt   DateTime?     @map("published_at")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  course        Course                @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdBy     User                  @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  reviewRecords ContentReviewRecord[]
+
+  @@unique([courseId, versionNumber])
+  @@map("course_versions")
+}
+
+model CourseAuthor {
+  id         String   @id @default(uuid()) @db.Uuid
+  courseId   String   @map("course_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  canPublish Boolean  @default(false) @map("can_publish")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, userId])
+  @@map("course_authors")
+}
+
+model CourseInstructor {
+  id        String   @id @default(uuid()) @db.Uuid
+  courseId  String   @map("course_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  isPrimary Boolean  @default(true) @map("is_primary")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, userId])
+  @@map("course_instructors")
+}
+
+model CoursePrerequisite {
+  id                   String   @id @default(uuid()) @db.Uuid
+  courseId             String   @map("course_id") @db.Uuid
+  prerequisiteCourseId String   @map("prerequisite_course_id") @db.Uuid
+  minScorePct          Float?   @map("min_score_pct")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  course             Course @relation("CourseRequires", fields: [courseId], references: [id], onDelete: Cascade)
+  prerequisiteCourse Course @relation("PrerequisiteForCourse", fields: [prerequisiteCourseId], references: [id], onDelete: Restrict)
+
+  @@unique([courseId, prerequisiteCourseId])
+  @@map("course_prerequisites")
+}
+
+model Topic {
+  id          String   @id @default(uuid()) @db.Uuid
+  courseId    String   @map("course_id") @db.Uuid
+  title       String
+  description String?
+  sortOrder   Int      @map("sort_order")
+  isPublished Boolean  @default(true) @map("is_published")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  course      Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons     Lesson[]
+  assessments Assessment[]
+  assignments Assignment[]
+
+  @@unique([courseId, sortOrder])
+  @@map("topics")
+}
+
+model Lesson {
+  id              String     @id @default(uuid()) @db.Uuid
+  topicId         String     @map("topic_id") @db.Uuid
+  title           String
+  lessonType      LessonType @default(TEXT) @map("lesson_type")
+  contentMarkdown String?    @map("content_markdown")
+  videoAssetKey   String?    @map("video_asset_key")
+  durationSeconds Int        @default(300) @map("duration_seconds")
+  sortOrder       Int        @map("sort_order")
+  isRequired      Boolean    @default(true) @map("is_required")
+  isPreview       Boolean    @default(false) @map("is_preview")
+  isPublished     Boolean    @default(true) @map("is_published")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  topic          Topic                 @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  resources      LessonResource[]
+  attachments    LessonAttachment[]
+  lessonProgress LessonProgress[]
+  activityLogs   LearningActivityLog[]
+
+  @@unique([topicId, sortOrder])
+  @@map("lessons")
+}
+
+model LessonResource {
+  id           String   @id @default(uuid()) @db.Uuid
+  lessonId     String   @map("lesson_id") @db.Uuid
+  title        String
+  resourceType String   @map("resource_type")
+  url          String
+  metadataJson Json?    @map("metadata_json")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId])
+  @@map("lesson_resources")
+}
+
+model LessonAttachment {
+  id             String   @id @default(uuid()) @db.Uuid
+  lessonId       String   @map("lesson_id") @db.Uuid
+  fileName       String   @map("file_name")
+  mimeType       String   @map("mime_type")
+  sizeBytes      Int      @map("size_bytes")
+  storageKey     String   @unique @map("storage_key")
+  checksumSha256 String   @map("checksum_sha256")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId])
+  @@map("lesson_attachments")
+}
+
+// ==========================================
+// 3. ENROLLMENT & LEARNING PROGRESS
+// ==========================================
+
+model Enrollment {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String           @map("user_id") @db.Uuid
+  courseId    String           @map("course_id") @db.Uuid
+  cohortCode  String?          @map("cohort_code")
+  status      EnrollmentStatus @default(ACTIVE)
+  paymentRef  String?          @map("payment_ref")
+  enrolledAt  DateTime         @default(now()) @map("enrolled_at")
+  completedAt DateTime?        @map("completed_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  user           User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  course         Course                 @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  lessonProgress LessonProgress[]
+  courseProgress CourseProgress?
+  attempts       AssessmentAttempt[]
+  submissions    AssignmentSubmission[]
+  grades         Grade[]
+  certificate    Certificate?
+
+  @@unique([userId, courseId])
+  @@index([userId, status])
+  @@index([courseId, status])
+  @@index([cohortCode])
+  @@map("enrollments")
+}
+
+model LessonProgress {
+  id                  String         @id @default(uuid()) @db.Uuid
+  enrollmentId        String         @map("enrollment_id") @db.Uuid
+  lessonId            String         @map("lesson_id") @db.Uuid
+  status              ProgressStatus @default(NOT_STARTED)
+  watchSeconds        Int            @default(0) @map("watch_seconds")
+  lastPositionSeconds Int            @default(0) @map("last_position_seconds")
+  completionPct       Float          @default(0) @map("completion_pct")
+  completedAt         DateTime?      @map("completed_at")
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  lesson     Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, lessonId])
+  @@index([enrollmentId, status])
+  @@map("lesson_progress")
+}
+
+model CourseProgress {
+  id                       String    @id @default(uuid()) @db.Uuid
+  enrollmentId             String    @unique @map("enrollment_id") @db.Uuid
+  completedLessons         Int       @default(0) @map("completed_lessons")
+  totalRequiredLessons     Int       @default(0) @map("total_required_lessons")
+  progressPct              Float     @default(0) @map("progress_pct")
+  assessmentScoreAvg       Float?    @map("assessment_score_avg")
+  assignmentScoreAvg       Float?    @map("assignment_score_avg")
+  isEligibleForCertificate Boolean   @default(false) @map("is_eligible_for_certificate")
+  lastActivityAt           DateTime? @map("last_activity_at")
+  createdAt                DateTime  @default(now()) @map("created_at")
+  updatedAt                DateTime  @updatedAt @map("updated_at")
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@map("course_progress")
+}
+
+model LearningActivityLog {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  courseId        String   @map("course_id") @db.Uuid
+  lessonId        String?  @map("lesson_id") @db.Uuid
+  eventType       String   @map("event_type")
+  durationSeconds Int      @default(0) @map("duration_seconds")
+  metadataJson    Json?    @map("metadata_json")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lesson Lesson? @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+
+  @@index([userId, courseId, createdAt])
+  @@map("learning_activity_logs")
+}
+
+// ==========================================
+// 4. ASSESSMENTS & ATTEMPTS
+// ==========================================
+
+model Assessment {
+  id              String   @id @default(uuid()) @db.Uuid
+  courseId        String   @map("course_id") @db.Uuid
+  topicId         String?  @map("topic_id") @db.Uuid
+  title           String
+  description     String?
+  assessmentType  String   @default("QUIZ") @map("assessment_type")
+  isRequired      Boolean  @default(true) @map("is_required")
+  activeVersionId String?  @map("active_version_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  course   Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  topic    Topic?              @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  versions AssessmentVersion[]
+  policy   AssessmentPolicy?
+
+  @@index([courseId])
+  @@map("assessments")
+}
+
+model AssessmentVersion {
+  id            String   @id @default(uuid()) @db.Uuid
+  assessmentId  String   @map("assessment_id") @db.Uuid
+  versionNumber Int      @map("version_number")
+  title         String
+  instructions  String?
+  isPublished   Boolean  @default(false) @map("is_published")
+  createdById   String   @map("created_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  assessment Assessment           @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  createdBy  User                 @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  questions  AssessmentQuestion[]
+  attempts   AssessmentAttempt[]
+
+  @@unique([assessmentId, versionNumber])
+  @@map("assessment_versions")
+}
+
+model Question {
+  id           String       @id @default(uuid()) @db.Uuid
+  courseId     String       @map("course_id") @db.Uuid
+  prompt       String
+  questionType QuestionType @default(SINGLE_CHOICE) @map("question_type")
+  points       Float        @default(10)
+  explanation  String?
+  difficulty   String       @default("MEDIUM")
+  tags         String[]     @default([])
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  course              Course               @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  options             QuestionOption[]
+  assessmentQuestions AssessmentQuestion[]
+  attemptAnswers      AttemptAnswer[]
+
+  @@index([courseId])
+  @@map("questions")
+}
+
+model QuestionOption {
+  id         String   @id @default(uuid()) @db.Uuid
+  questionId String   @map("question_id") @db.Uuid
+  label      String
+  optionText String   @map("option_text")
+  isCorrect  Boolean  @default(false) @map("is_correct")
+  sortOrder  Int      @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, sortOrder])
+  @@map("question_options")
+}
+
+model AssessmentQuestion {
+  id                  String   @id @default(uuid()) @db.Uuid
+  assessmentVersionId String   @map("assessment_version_id") @db.Uuid
+  questionId          String   @map("question_id") @db.Uuid
+  sortOrder           Int      @map("sort_order")
+  pointsOverride      Float?   @map("points_override")
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  assessmentVersion AssessmentVersion @relation(fields: [assessmentVersionId], references: [id], onDelete: Cascade)
+  question          Question          @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([assessmentVersionId, questionId])
+  @@unique([assessmentVersionId, sortOrder])
+  @@map("assessment_questions")
+}
+
+model AssessmentPolicy {
+  id                       String            @id @default(uuid()) @db.Uuid
+  assessmentId             String            @unique @map("assessment_id") @db.Uuid
+  maxAttempts              Int               @default(3) @map("max_attempts")
+  timeLimitMinutes         Int?              @map("time_limit_minutes")
+  passingScorePct          Float             @default(70) @map("passing_score_pct")
+  dueAt                    DateTime?         @map("due_at")
+  allowLateSubmission      Boolean           @default(false) @map("allow_late_submission")
+  shuffleQuestions         Boolean           @default(false) @map("shuffle_questions")
+  showCorrectAfterSubmit   Boolean           @default(true) @map("show_correct_after_submit")
+  showResultsPolicy        ShowResultsPolicy @default(IMMEDIATE) @map("show_results_policy")
+  requireSequentialLessons Boolean           @default(true) @map("require_sequential_lessons")
+  createdAt                DateTime          @default(now()) @map("created_at")
+  updatedAt                DateTime          @updatedAt @map("updated_at")
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+
+  @@map("assessment_policies")
+}
+
+model AssessmentAttempt {
+  id                  String        @id @default(uuid()) @db.Uuid
+  assessmentVersionId String        @map("assessment_version_id") @db.Uuid
+  enrollmentId        String        @map("enrollment_id") @db.Uuid
+  userId              String        @map("user_id") @db.Uuid
+  attemptNumber       Int           @map("attempt_number")
+  status              AttemptStatus @default(IN_PROGRESS)
+  clientSubmissionId  String?       @unique @map("client_submission_id")
+  startedAt           DateTime      @default(now()) @map("started_at")
+  submittedAt         DateTime?     @map("submitted_at")
+  expiresAt           DateTime?     @map("expires_at")
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
+
+  assessmentVersion AssessmentVersion @relation(fields: [assessmentVersionId], references: [id], onDelete: Restrict)
+  enrollment        Enrollment        @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  user              User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  answers           AttemptAnswer[]
+  result            AssessmentResult?
+
+  @@unique([assessmentVersionId, userId, attemptNumber])
+  @@index([userId, assessmentVersionId, status])
+  @@map("assessment_attempts")
+}
+
+model AttemptAnswer {
+  id                String   @id @default(uuid()) @db.Uuid
+  attemptId         String   @map("attempt_id") @db.Uuid
+  questionId        String   @map("question_id") @db.Uuid
+  selectedOptionIds String[] @default([]) @map("selected_option_ids")
+  isCorrect         Boolean  @default(false) @map("is_correct")
+  pointsEarned      Float    @default(0) @map("points_earned")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  attempt  AssessmentAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question          @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, questionId])
+  @@map("attempt_answers")
+}
+
+model AssessmentResult {
+  id              String   @id @default(uuid()) @db.Uuid
+  attemptId       String   @unique @map("attempt_id") @db.Uuid
+  rawScore        Float    @map("raw_score")
+  maxScore        Float    @map("max_score")
+  percentage      Float
+  passed          Boolean
+  gradedByService String   @default("edusphere-analytics") @map("graded_by_service")
+  gradingMetaJson Json?    @map("grading_meta_json")
+  gradedAt        DateTime @default(now()) @map("graded_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  attempt AssessmentAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  grades  Grade[]
+
+  @@map("assessment_results")
+}
+
+// ==========================================
+// 5. ASSIGNMENTS, RUBRICS & GRADING
+// ==========================================
+
+model Assignment {
+  id                String    @id @default(uuid()) @db.Uuid
+  courseId          String    @map("course_id") @db.Uuid
+  topicId           String?   @map("topic_id") @db.Uuid
+  title             String
+  instructions      String
+  dueAt             DateTime? @map("due_at")
+  maxScore          Float     @default(100) @map("max_score")
+  passingScore      Float     @default(70) @map("passing_score")
+  allowedMimeTypes  String[]  @default(["application/pdf", "text/plain", "text/markdown", "application/zip"]) @map("allowed_mime_types")
+  maxFileSizeBytes  Int       @default(10485760) @map("max_file_size_bytes")
+  allowResubmission Boolean   @default(false) @map("allow_resubmission")
+  isRequired        Boolean   @default(true) @map("is_required")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  course      Course                 @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  topic       Topic?                 @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  rubric      AssignmentRubric?
+  submissions AssignmentSubmission[]
+
+  @@index([courseId])
+  @@map("assignments")
+}
+
+model AssignmentRubric {
+  id             String   @id @default(uuid()) @db.Uuid
+  assignmentId   String   @unique @map("assignment_id") @db.Uuid
+  title          String
+  totalMaxPoints Float    @map("total_max_points")
+  passingPoints  Float    @map("passing_points")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  assignment Assignment        @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  criteria   RubricCriterion[]
+
+  @@map("assignment_rubrics")
+}
+
+model RubricCriterion {
+  id          String   @id @default(uuid()) @db.Uuid
+  rubricId    String   @map("rubric_id") @db.Uuid
+  title       String
+  description String?
+  maxPoints   Float    @map("max_points")
+  weight      Float    @default(1.0)
+  sortOrder   Int      @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  rubric AssignmentRubric @relation(fields: [rubricId], references: [id], onDelete: Cascade)
+  scores RubricScore[]
+
+  @@unique([rubricId, sortOrder])
+  @@map("rubric_criteria")
+}
+
+model AssignmentSubmission {
+  id                 String           @id @default(uuid()) @db.Uuid
+  assignmentId       String           @map("assignment_id") @db.Uuid
+  enrollmentId       String           @map("enrollment_id") @db.Uuid
+  userId             String           @map("user_id") @db.Uuid
+  assignedAssessorId String?          @map("assigned_assessor_id") @db.Uuid
+  attemptNumber      Int              @default(1) @map("attempt_number")
+  submissionText     String?          @map("submission_text")
+  status             SubmissionStatus @default(SUBMITTED)
+  isLate             Boolean          @default(false) @map("is_late")
+  submittedAt        DateTime         @default(now()) @map("submitted_at")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  assignment       Assignment       @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  enrollment       Enrollment       @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  learner          User             @relation("SubmissionLearner", fields: [userId], references: [id], onDelete: Restrict)
+  assignedAssessor User?            @relation("SubmissionAssessor", fields: [assignedAssessorId], references: [id], onDelete: SetNull)
+  files            SubmissionFile[]
+  rubricScores     RubricScore[]
+  grades           Grade[]
+  feedbackEntries  Feedback[]
+
+  @@unique([assignmentId, userId, attemptNumber])
+  @@index([assignedAssessorId, status])
+  @@index([assignmentId, userId])
+  @@map("assignment_submissions")
+}
+
+model SubmissionFile {
+  id                     String   @id @default(uuid()) @db.Uuid
+  submissionId           String   @map("submission_id") @db.Uuid
+  fileName               String   @map("file_name")
+  mimeType               String   @map("mime_type")
+  sizeBytes              Int      @map("size_bytes")
+  storageKey             String   @unique @map("storage_key")
+  checksumSha256         String   @map("checksum_sha256")
+  metadataValidationJson Json?    @map("metadata_validation_json")
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  submission AssignmentSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@map("submission_files")
+}
+
+model RubricScore {
+  id            String   @id @default(uuid()) @db.Uuid
+  submissionId  String   @map("submission_id") @db.Uuid
+  criterionId   String   @map("criterion_id") @db.Uuid
+  pointsAwarded Float    @map("points_awarded")
+  comment       String?
+  scoredById    String   @map("scored_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  submission AssignmentSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  criterion  RubricCriterion      @relation(fields: [criterionId], references: [id], onDelete: Restrict)
+  scoredBy   User                 @relation(fields: [scoredById], references: [id], onDelete: Restrict)
+
+  @@unique([submissionId, criterionId])
+  @@map("rubric_scores")
+}
+
+model Grade {
+  id                 String          @id @default(uuid()) @db.Uuid
+  enrollmentId       String          @map("enrollment_id") @db.Uuid
+  userId             String          @map("user_id") @db.Uuid
+  courseId           String          @map("course_id") @db.Uuid
+  sourceType         GradeSourceType @map("source_type")
+  assessmentResultId String?         @map("assessment_result_id") @db.Uuid
+  submissionId       String?         @map("submission_id") @db.Uuid
+  score              Float
+  maxScore           Float           @map("max_score")
+  percentage         Float
+  passed             Boolean
+  gradedById         String?         @map("graded_by_id") @db.Uuid
+  status             GradeStatus     @default(FINAL)
+  gradedAt           DateTime        @default(now()) @map("graded_at")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+
+  enrollment       Enrollment            @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  learner          User                  @relation("GradeLearner", fields: [userId], references: [id], onDelete: Restrict)
+  course           Course                @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  assessmentResult AssessmentResult?     @relation(fields: [assessmentResultId], references: [id], onDelete: Restrict)
+  submission       AssignmentSubmission? @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  gradedBy         User?                 @relation("GradeAssessor", fields: [gradedById], references: [id], onDelete: SetNull)
+
+  @@index([userId, courseId])
+  @@index([enrollmentId])
+  @@map("grades")
+}
+
+model Feedback {
+  id           String   @id @default(uuid()) @db.Uuid
+  submissionId String   @map("submission_id") @db.Uuid
+  authorId     String   @map("author_id") @db.Uuid
+  summary      String
+  strengths    String?
+  improvements String?
+  isPublished  Boolean  @default(true) @map("is_published")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  submission AssignmentSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  author     User                 @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([submissionId])
+  @@map("feedback")
+}
+
+// ==========================================
+// 6. CERTIFICATES
+// ==========================================
+
+model CertificateTemplate {
+  id         String   @id @default(uuid()) @db.Uuid
+  code       String   @unique
+  name       String
+  layoutJson Json     @map("layout_json")
+  isDefault  Boolean  @default(false) @map("is_default")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  certificates Certificate[]
+
+  @@map("certificate_templates")
+}
+
+model Certificate {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  courseId         String    @map("course_id") @db.Uuid
+  enrollmentId     String    @unique @map("enrollment_id") @db.Uuid
+  templateId       String    @map("template_id") @db.Uuid
+  verificationCode String    @unique @map("verification_code")
+  finalScorePct    Float     @map("final_score_pct")
+  honorsTier       String    @default("STANDARD") @map("honors_tier")
+  payloadJson      Json      @map("payload_json")
+  issuedAt         DateTime  @default(now()) @map("issued_at")
+  revokedAt        DateTime? @map("revoked_at")
+  revocationReason String?   @map("revocation_reason")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user          User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  course        Course                    @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  enrollment    Enrollment                @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  template      CertificateTemplate       @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  verifications CertificateVerification[]
+
+  @@unique([userId, courseId])
+  @@index([verificationCode])
+  @@map("certificates")
+}
+
+model CertificateVerification {
+  id               String   @id @default(uuid()) @db.Uuid
+  certificateId    String?  @map("certificate_id") @db.Uuid
+  verificationCode String   @map("verification_code")
+  status           String
+  verifierIp       String?  @map("verifier_ip")
+  userAgent        String?  @map("user_agent")
+  verifiedAt       DateTime @default(now()) @map("verified_at")
+
+  certificate Certificate? @relation(fields: [certificateId], references: [id], onDelete: SetNull)
+
+  @@index([verificationCode, verifiedAt])
+  @@map("certificate_verifications")
+}
+
+// ==========================================
+// 7. NOTIFICATIONS, INTEGRATIONS & GOVERNANCE
+// ==========================================
+
+model Notification {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  type        String
+  title       String
+  body        String
+  payloadJson Json?     @map("payload_json")
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @unique @map("user_id") @db.Uuid
+  emailEnabled    Boolean  @default(true) @map("email_enabled")
+  inAppEnabled    Boolean  @default(true) @map("in_app_enabled")
+  calendarEnabled Boolean  @default(true) @map("calendar_enabled")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model IntegrationConfig {
+  id         String          @id @default(uuid()) @db.Uuid
+  provider   String          @unique
+  mode       IntegrationMode @default(SANDBOX)
+  isEnabled  Boolean         @default(true) @map("is_enabled")
+  configJson Json            @map("config_json")
+  updatedAt  DateTime        @updatedAt @map("updated_at")
+
+  @@map("integration_configs")
+}
+
+model WebhookEvent {
+  id              String    @id @default(uuid()) @db.Uuid
+  provider        String
+  externalEventId String    @map("external_event_id")
+  eventType       String    @map("event_type")
+  signatureValid  Boolean   @map("signature_valid")
+  status          String    @default("RECEIVED")
+  payloadJson     Json      @map("payload_json")
+  processedAt     DateTime? @map("processed_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  @@unique([provider, externalEventId])
+  @@index([status, createdAt])
+  @@map("webhook_events")
+}
+
+model BackgroundJobRecord {
+  id           String    @id @default(uuid()) @db.Uuid
+  queueName    String    @map("queue_name")
+  jobId        String    @unique @map("job_id")
+  jobName      String    @map("job_name")
+  status       JobStatus @default(QUEUED)
+  attemptsMade Int       @default(0) @map("attempts_made")
+  payloadJson  Json      @map("payload_json")
+  resultJson   Json?     @map("result_json")
+  failedReason String?   @map("failed_reason")
+  completedAt  DateTime? @map("completed_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@index([queueName, status])
+  @@map("background_job_records")
+}
+
+model OutboxEvent {
+  id            String       @id @default(uuid()) @db.Uuid
+  aggregateType String       @map("aggregate_type")
+  aggregateId   String       @map("aggregate_id")
+  eventType     String       @map("event_type")
+  idempotencyKey String      @unique @map("idempotency_key")
+  payloadJson   Json         @map("payload_json")
+  status        OutboxStatus @default(PENDING)
+  retryCount    Int          @default(0) @map("retry_count")
+  lastError     String?      @map("last_error")
+  publishedAt   DateTime?    @map("published_at")
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  @@index([status, createdAt])
+  @@map("outbox_events")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  actorId      String?  @map("actor_id") @db.Uuid
+  action       String
+  resourceType String   @map("resource_type")
+  resourceId   String   @map("resource_id")
+  requestId    String?  @map("request_id")
+  ipAddress    String?  @map("ip_address")
+  beforeJson   Json?    @map("before_json")
+  afterJson    Json?    @map("after_json")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([resourceType, resourceId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_logs")
+}
+
+model CourseChangeHistory {
+  id            String   @id @default(uuid()) @db.Uuid
+  courseId      String   @map("course_id") @db.Uuid
+  versionNumber Int      @map("version_number")
+  actorId       String   @map("actor_id") @db.Uuid
+  changeType    String   @map("change_type")
+  summary       String
+  diffJson      Json?    @map("diff_json")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  actor  User   @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([courseId, createdAt])
+  @@map("course_change_history")
+}
+
+model ContentReviewRecord {
+  id              String         @id @default(uuid()) @db.Uuid
+  courseId        String         @map("course_id") @db.Uuid
+  courseVersionId String         @map("course_version_id") @db.Uuid
+  reviewerId      String         @map("reviewer_id") @db.Uuid
+  decision        ReviewDecision
+  notes           String?
+  createdAt       DateTime       @default(now()) @map("created_at")
+
+  course        Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseVersion CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Cascade)
+  reviewer      User          @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  @@index([courseId, createdAt])
+  @@map("content_review_records")
+}

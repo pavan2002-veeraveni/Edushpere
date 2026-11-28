@@ -1,0 +1,135 @@
+{
+  "info": {
+    "name": "EduSphere LMS API v1",
+    "_postman_id": "a7f14b21-3d58-4a8e-9b7a-edusphere2026",
+    "description": "Complete REST API collection for EduSphere LMS (Auth, Courses, Topics, Lessons, Enrollments, Progress, Assessments, Attempts, Assignments, Submissions, Grading, Certificates, Analytics, Integrations).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000/api/v1" },
+    { "key": "accessToken", "value": "" },
+    { "key": "refreshToken", "value": "" },
+    { "key": "courseId", "value": "" },
+    { "key": "assessmentId", "value": "" },
+    { "key": "attemptId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health & Readiness",
+      "item": [
+        { "name": "Liveness", "request": { "method": "GET", "url": "{{baseUrl}}/health" } },
+        { "name": "Readiness", "request": { "method": "GET", "url": "{{baseUrl}}/ready" } }
+      ]
+    },
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Register Learner",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"fullName\": \"Jordan Rivera\",\n  \"email\": \"jordan@edusphere.local\",\n  \"password\": \"EduSphere@2026\"\n}" },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"learner@edusphere.local\",\n  \"password\": \"EduSphere@2026\"\n}" },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Rotate Refresh Token",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}" },
+            "url": "{{baseUrl}}/auth/refresh"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Courses & Curriculum",
+      "item": [
+        { "name": "List Courses", "request": { "method": "GET", "url": "{{baseUrl}}/courses" } },
+        {
+          "name": "Create Course",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"slug\": \"api-security-101\",\n  \"title\": \"API Security 101\",\n  \"description\": \"Comprehensive REST API security course.\"\n}" },
+            "url": "{{baseUrl}}/courses"
+          }
+        },
+        {
+          "name": "Publish Course",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/courses/{{courseId}}/publish"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Enrollment, Progress & Assessments",
+      "item": [
+        {
+          "name": "Enroll in Course",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/courses/{{courseId}}/enroll"
+          }
+        },
+        {
+          "name": "Start Assessment Attempt",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/assessments/{{assessmentId}}/attempts"
+          }
+        },
+        {
+          "name": "Submit Assessment Attempt",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"answers\": []\n}" },
+            "url": "{{baseUrl}}/attempts/{{attemptId}}/submit"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Certificates & Analytics",
+      "item": [
+        {
+          "name": "Issue Certificate",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/courses/{{courseId}}/certificates/issue"
+          }
+        },
+        {
+          "name": "Verify Certificate (Public)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/certificates/verify/EDU-2026-DEMO000001" }
+        },
+        {
+          "name": "At-Risk Learners (Instructor/Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/analytics/at-risk"
+          }
+        }
+      ]
+    }
+  ]
+}

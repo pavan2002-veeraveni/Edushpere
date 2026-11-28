@@ -1,0 +1,54 @@
+name: EduSphere Controlled Staging & Production Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: Target deployment environment
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - production
+
+jobs:
+  deploy-staging:
+    name: Deploy to Staging
+    if: github.event_name == 'push' || github.event.inputs.target_environment == 'staging'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Staging Configuration
+        run: |
+          echo "Deploying EduSphere commit ${{ github.sha }} to staging environment"
+          test -f docker-compose.yml
+          test -f infrastructure/nginx/nginx.conf
+      - name: Run Database Migrations (Staging Hook)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: |
+          if [ -n "$DATABASE_URL" ]; then
+            npm ci --workspace=apps/backend
+            npx --workspace=apps/backend prisma migrate deploy
+          else
+            echo "STAGING_DATABASE_URL secret not configured; skipping live remote migration."
+          fi
+
+  deploy-production:
+    name: Controlled Production Release
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.target_environment == 'production'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pre-Release PostgreSQL Backup & Migration Check
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        run: |
+          echo "Production release requires manual environment approval gate and pre-deploy backup."
+          test -f infrastructure/scripts/backup-db.sh
+          test -f infrastructure/scripts/restore-db.sh

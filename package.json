@@ -1,0 +1,32 @@
+{
+  "name": "edusphere-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EduSphere Enterprise Learning Management, Course Authoring & Assessment Platform",
+  "workspaces": [
+    "apps/frontend",
+    "apps/backend"
+  ],
+  "scripts": {
+    "dev:backend": "npm --workspace=apps/backend run dev",
+    "dev:worker": "npm --workspace=apps/backend run worker",
+    "dev:frontend": "npm --workspace=apps/frontend run dev",
+    "build": "npm --workspace=apps/backend run build && npm --workspace=apps/frontend run build",
+    "lint": "npm --workspace=apps/backend run lint && npm --workspace=apps/frontend run lint",
+    "typecheck": "npm --workspace=apps/backend run typecheck && npm --workspace=apps/frontend run typecheck",
+    "test:backend": "npm --workspace=apps/backend run test",
+    "test:frontend": "npm --workspace=apps/frontend run test",
+    "test:python": "python -m pytest services/analytics/tests -v",
+    "test:e2e": "npx playwright test",
+    "prisma:generate": "npm --workspace=apps/backend run prisma:generate",
+    "prisma:migrate": "npm --workspace=apps/backend run prisma:migrate",
+    "prisma:seed": "npm --workspace=apps/backend run prisma:seed"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
