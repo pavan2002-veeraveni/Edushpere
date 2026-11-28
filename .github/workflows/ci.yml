@@ -156,8 +156,8 @@ jobs:
       - name: Migrate, seed, and build applications
         env:
           DATABASE_URL: postgresql://postgres:edusphere_ci_pass@localhost:5432/edusphere?schema=public
-          NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
-          NEXT_PUBLIC_APP_URL: http://localhost:3000
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:4000/api/v1
+          NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
         run: |
           npm --workspace=apps/backend run prisma:generate
           npm --workspace=apps/backend run prisma:migrate
@@ -169,11 +169,12 @@ jobs:
           PORT: "4000"
           DATABASE_URL: postgresql://postgres:edusphere_ci_pass@localhost:5432/edusphere?schema=public
           REDIS_URL: redis://127.0.0.1:6379
+          API_BASE_URL: http://127.0.0.1:4000/api/v1
           ANALYTICS_SERVICE_URL: http://127.0.0.1:8000
           ANALYTICS_INTERNAL_TOKEN: ci_internal_token_min_32_characters_long
-          NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
-          NEXT_PUBLIC_APP_URL: http://localhost:3000
-          CORS_ORIGIN: http://localhost:3000
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:4000/api/v1
+          NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+          CORS_ORIGIN: http://127.0.0.1:3000
           COOKIE_SECURE: "false"
         run: |
           (cd services/analytics && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/analytics.log 2>&1) &
@@ -182,7 +183,7 @@ jobs:
           P_BACKEND=$!
           (cd apps/backend && node dist/workers/worker.js >/tmp/worker.log 2>&1) &
           P_WORKER=$!
-          (cd apps/frontend && npm run start >/tmp/frontend.log 2>&1) &
+          (cd apps/frontend && npx next start -H 127.0.0.1 -p 3000 >/tmp/frontend.log 2>&1) &
           P_FRONTEND=$!
 
           cleanup() {
@@ -192,7 +193,7 @@ jobs:
 
           READY=0
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:8000/ready && curl -sf http://127.0.0.1:4000/api/v1/ready && curl -sf http://127.0.0.1:3000/api/health; then
+            if curl -sf http://127.0.0.1:8000/ready && curl -sf http://127.0.0.1:4000/api/v1/ready && curl -sf http://127.0.0.1:3000/api/health && curl -sf http://127.0.0.1:3000/ >/dev/null; then
               READY=1
               break
             fi
