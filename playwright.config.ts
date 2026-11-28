@@ -16,7 +16,16 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] }
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(process.env.CI
+          ? {
+              launchOptions: {
+                args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
+              }
+            }
+          : {})
+      }
     }
   ]
 });

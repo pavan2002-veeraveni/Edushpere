@@ -39,7 +39,7 @@ test.describe("EduSphere LMS End-to-End Browser Verification", () => {
       await courseSelect.selectOption(cloudOpt);
     }
     await expect(page.getByText("At-Risk Learner Indicators")).toBeVisible();
-    await expect(page.getByText("Jordan Brooks")).toBeVisible();
+    await expect(page.getByText("Jordan Brooks").first()).toBeVisible();
   });
 
   test("course author signs in and accesses versioning and CSV import studio", async ({ page }) => {
@@ -86,10 +86,10 @@ test.describe("EduSphere LMS End-to-End Browser Verification", () => {
     await page.getByRole("link", { name: "Course Catalog", exact: true }).click();
     await expect(page).toHaveURL(/\/catalog/);
 
-    await expect(page.getByText("Enterprise AI & RAG Engineering")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Enterprise AI & RAG Engineering" })).toBeVisible();
     await page.getByLabel("Search courses").fill("TypeScript");
-    await expect(page.getByText("Enterprise AI & RAG Engineering")).toBeHidden();
-    await expect(page.getByText("TypeScript & Distributed Systems Architecture")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Enterprise AI & RAG Engineering" })).toBeHidden();
+    await expect(page.getByRole("heading", { name: "TypeScript & Distributed Systems Architecture" })).toBeVisible();
     await page.getByRole("link", { name: "View Details & Syllabus" }).first().click();
 
     await expect(page.getByRole("button", { name: "Enroll Now" })).toBeVisible();
