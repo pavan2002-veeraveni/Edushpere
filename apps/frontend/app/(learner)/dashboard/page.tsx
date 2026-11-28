@@ -2,8 +2,8 @@
 
 import React from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
-import { Award, Bell, BookOpen, CheckCircle2, Clock, Compass } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Award, Bell, BookOpen, Check, CheckCircle2, Clock, Compass } from "lucide-react";
 import { Badge, ProgressBar } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,15 +11,31 @@ import { PortalShell } from "@/components/ui/portal-shell";
 import { lmsService } from "@/services/lms.service";
 
 export default function LearnerDashboardPage() {
+  const queryClient = useQueryClient();
   const enrollmentsQ = useQuery({ queryKey: ["my-enrollments"], queryFn: lmsService.myEnrollments });
   const gradesQ = useQuery({ queryKey: ["my-grades"], queryFn: lmsService.myGrades });
   const certsQ = useQuery({ queryKey: ["my-certificates"], queryFn: lmsService.myCertificates });
   const notifQ = useQuery({ queryKey: ["my-notifications"], queryFn: lmsService.myNotifications });
 
+  const markReadMut = useMutation({
+    mutationFn: (id: string) => lmsService.markNotificationRead(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["my-notifications"] });
+    }
+  });
+
+  const markAllReadMut = useMutation({
+    mutationFn: () => lmsService.markAllNotificationsRead(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["my-notifications"] });
+    }
+  });
+
   const enrollments = enrollmentsQ.data?.data ?? [];
   const grades = gradesQ.data?.data ?? [];
   const certs = certsQ.data?.data ?? [];
   const notifications = notifQ.data?.data?.notifications ?? [];
+  const unreadCount = notifQ.data?.data?.unreadCount ?? 0;
 
   const avgProgress =
     enrollments.length > 0
@@ -137,21 +153,52 @@ export default function LearnerDashboardPage() {
 
         <div className="space-y-6">
           <Card>
-            <CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
               <CardTitle className="flex items-center gap-2 text-base">
                 <Bell className="h-4 w-4 text-primary" /> Notifications
+                {unreadCount > 0 ? <Badge variant="default">{unreadCount} new</Badge> : null}
               </CardTitle>
+              {unreadCount > 0 ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={markAllReadMut.isPending}
+                  onClick={() => markAllReadMut.mutate()}
+                >
+                  Mark all read
+                </Button>
+              ) : null}
             </CardHeader>
             <CardContent className="space-y-3">
               {notifications.length === 0 ? (
                 <p className="text-xs text-muted-foreground">No notifications yet.</p>
               ) : (
-                notifications.slice(0, 5).map((n) => (
-                  <div key={String(n.id)} className="rounded-lg border border-border p-3 text-xs">
-                    <p className="font-medium text-foreground">{String(n.title)}</p>
-                    <p className="mt-1 text-muted-foreground">{String(n.body)}</p>
-                  </div>
-                ))
+                notifications.slice(0, 6).map((n) => {
+                  const isUnread = !n.readAt;
+                  return (
+                    <div
+                      key={String(n.id)}
+                      className={`rounded-lg border p-3 text-xs ${
+                        isUnread ? "border-primary/40 bg-primary/5" : "border-border"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="font-medium text-foreground">{String(n.title)}</p>
+                        {isUnread ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() => markReadMut.mutate(String(n.id))}
+                          >
+                            <Check className="h-3 w-3" /> Read
+                          </Button>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-muted-foreground">{String(n.body)}</p>
+                    </div>
+                  );
+                })
               )}
             </CardContent>
           </Card>

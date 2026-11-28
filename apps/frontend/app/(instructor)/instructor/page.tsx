@@ -1,23 +1,32 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BarChart3, PlusCircle, Users } from "lucide-react";
+import { AlertTriangle, BarChart3, CheckSquare, PlusCircle, Users } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { PortalShell } from "@/components/ui/portal-shell";
-import { apiClient, ApiError } from "@/lib/api-client";
+import { ApiError } from "@/lib/api-client";
 import { lmsService } from "@/services/lms.service";
+
+interface CourseDetailShape {
+  topics?: Array<{ id: string; title: string; lessons: Array<{ id: string; title: string }> }>;
+  assessments?: Array<{ id: string; title: string }>;
+}
 
 export default function InstructorPortalPage() {
   const queryClient = useQueryClient();
   const [selectedCourseId, setSelectedCourseId] = useState<string>("");
   const [topicTitle, setTopicTitle] = useState("");
+  const [selectedTopicId, setSelectedTopicId] = useState("");
+  const [lessonTitle, setLessonTitle] = useState("");
   const [assessTitle, setAssessTitle] = useState("");
+  const [reviewNotes, setReviewNotes] = useState("Curriculum and assessments verified.");
+  const [selectedCohort, setSelectedCohort] = useState("COHORT-2026-Q4");
   const [notice, setNotice] = useState<string | null>(null);
 
   const coursesQ = useQuery({
@@ -28,6 +37,15 @@ export default function InstructorPortalPage() {
   const courses = coursesQ.data?.data ?? [];
   const activeCourseId = selectedCourseId || courses[0]?.id || "";
 
+  const courseDetailQ = useQuery({
+    queryKey: ["instructor-course-detail", activeCourseId],
+    queryFn: () => lmsService.getCourse(activeCourseId),
+    enabled: Boolean(activeCourseId)
+  });
+  const detail = (courseDetailQ.data?.data ?? {}) as CourseDetailShape;
+  const topics = detail.topics ?? [];
+  const activeTopicId = selectedTopicId && topics.some((t) => t.id === selectedTopicId) ? selectedTopicId : topics[0]?.id || "";
+
   const courseAnalyticsQ = useQuery({
     queryKey: ["course-analytics", activeCourseId],
     queryFn: () => lmsService.courseAnalytics(activeCourseId),
@@ -36,7 +54,7 @@ export default function InstructorPortalPage() {
 
   const enrollmentsQ = useQuery({
     queryKey: ["course-enrollments", activeCourseId],
-    queryFn: () => apiClient.get<Array<Record<string, unknown>>>(`/courses/${activeCourseId}/enrollments`),
+    queryFn: () => lmsService.getCourseEnrollments(activeCourseId),
     enabled: Boolean(activeCourseId)
   });
 
@@ -45,27 +63,70 @@ export default function InstructorPortalPage() {
     queryFn: () => lmsService.atRiskAnalytics(activeCourseId || undefined)
   });
 
+  const roster = useMemo(() => enrollmentsQ.data?.data ?? [], [enrollmentsQ.data]);
+  const cohorts = useMemo(() => {
+    const codes = new Set<string>(["COHORT-2026-Q4"]);
+    for (const enr of roster) {
+      if (typeof enr.cohortCode === "string" && enr.cohortCode) codes.add(enr.cohortCode);
+    }
+    return Array.from(codes);
+  }, [roster]);
+
+  const cohortQ = useQuery({
+    queryKey: ["instructor-cohort", selectedCohort],
+    queryFn: () => lmsService.cohortAnalytics(selectedCohort),
+    enabled: Boolean(selectedCohort)
+  });
+
   const addTopicMut = useMutation({
     mutationFn: () => lmsService.createTopic(activeCourseId, { title: topicTitle }),
     onSuccess: () => {
       setTopicTitle("");
       setNotice("Topic added to course syllabus.");
-      void queryClient.invalidateQueries({ queryKey: ["course-detail", activeCourseId] });
+      void queryClient.invalidateQueries({ queryKey: ["instructor-course-detail", activeCourseId] });
     },
     onError: (err) => setNotice(err instanceof ApiError ? err.message : "Failed to add topic")
   });
 
+  const addLessonMut = useMutation({
+    mutationFn: () =>
+      lmsService.createLesson(activeTopicId, {
+        title: lessonTitle,
+        lessonType: "TEXT",
+        contentMarkdown: `# ${lessonTitle}\n\nInstructor-authored lesson module.`,
+        isRequired: true,
+        isPublished: true
+      }),
+    onSuccess: () => {
+      setLessonTitle("");
+      setNotice("Lesson added to selected topic.");
+      void queryClient.invalidateQueries({ queryKey: ["instructor-course-detail", activeCourseId] });
+    },
+    onError: (err) => setNotice(err instanceof ApiError ? err.message : "Failed to add lesson")
+  });
+
   const addAssessmentMut = useMutation({
     mutationFn: () =>
-      apiClient.post(`/courses/${activeCourseId}/assessments`, {
+      lmsService.createAssessment(activeCourseId, {
         title: assessTitle,
         policy: { maxAttempts: 3, passingScorePct: 70 }
       }),
     onSuccess: () => {
       setAssessTitle("");
       setNotice("Assessment created for selected course.");
+      void queryClient.invalidateQueries({ queryKey: ["instructor-course-detail", activeCourseId] });
     },
     onError: (err) => setNotice(err instanceof ApiError ? err.message : "Failed to create assessment")
+  });
+
+  const reviewMut = useMutation({
+    mutationFn: (decision: "APPROVED" | "CHANGES_REQUESTED") =>
+      lmsService.reviewCourse(activeCourseId, { decision, notes: reviewNotes }),
+    onSuccess: (_res, decision) => {
+      setNotice(`Editorial review recorded (${decision}).`);
+      void queryClient.invalidateQueries({ queryKey: ["instructor-courses"] });
+    },
+    onError: (err) => setNotice(err instanceof ApiError ? err.message : "Failed to submit review")
   });
 
   const analytics = courseAnalyticsQ.data?.data as
@@ -90,12 +151,19 @@ export default function InstructorPortalPage() {
       }
     | undefined;
 
-  const roster = enrollmentsQ.data?.data ?? [];
+  const cohort = cohortQ.data?.data as
+    | {
+        learner_count?: number;
+        mean_score_pct?: number;
+        median_score_pct?: number;
+        completion_rate_pct?: number;
+      }
+    | undefined;
 
   return (
     <PortalShell
       title="Instructor Hub"
-      subtitle="Manage courses, inspect cohort progress, build assessments, and monitor at-risk learners."
+      subtitle="Manage courses, inspect cohort progress, review curriculum drafts, and monitor at-risk learners."
       allowedRoles={["INSTRUCTOR", "ADMIN"]}
     >
       {notice ? (
@@ -213,8 +281,9 @@ export default function InstructorPortalPage() {
             <CardTitle className="flex items-center gap-2 text-base">
               <PlusCircle className="h-4 w-4 text-primary" /> Quick Curriculum Builder
             </CardTitle>
+            <CardDescription>{topics.length} topics • {(detail.assessments ?? []).length} quizzes</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-3">
             <div className="flex gap-2">
               <Input
                 placeholder="New topic title..."
@@ -226,6 +295,33 @@ export default function InstructorPortalPage() {
                 onClick={() => addTopicMut.mutate()}
               >
                 Add Topic
+              </Button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <select
+                aria-label="Select topic for new lesson"
+                className="h-9 rounded-md border border-input bg-card px-2 text-sm"
+                value={activeTopicId}
+                onChange={(e) => setSelectedTopicId(e.target.value)}
+              >
+                {topics.length === 0 ? <option value="">No topics</option> : null}
+                {topics.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+              <Input
+                placeholder="New lesson title..."
+                value={lessonTitle}
+                onChange={(e) => setLessonTitle(e.target.value)}
+              />
+              <Button
+                variant="outline"
+                disabled={!activeTopicId || !lessonTitle.trim() || addLessonMut.isPending}
+                onClick={() => addLessonMut.mutate()}
+              >
+                Add Lesson
               </Button>
             </div>
             <div className="flex gap-2">
@@ -246,6 +342,73 @@ export default function InstructorPortalPage() {
         </Card>
 
         <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <CheckSquare className="h-4 w-4 text-primary" /> Editorial Review & Cohort Benchmark
+            </CardTitle>
+            <CardDescription>Approve course drafts or compare cohort metrics.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Input
+                placeholder="Editorial review notes..."
+                value={reviewNotes}
+                onChange={(e) => setReviewNotes(e.target.value)}
+              />
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  disabled={!activeCourseId || reviewMut.isPending}
+                  onClick={() => reviewMut.mutate("APPROVED")}
+                >
+                  Approve Draft
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!activeCourseId || reviewMut.isPending}
+                  onClick={() => reviewMut.mutate("CHANGES_REQUESTED")}
+                >
+                  Request Changes
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-border pt-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="cohort-select" className="text-xs font-semibold">Cohort Performance:</Label>
+                <select
+                  id="cohort-select"
+                  className="h-8 rounded border border-input bg-card px-2 text-xs"
+                  value={selectedCohort}
+                  onChange={(e) => setSelectedCohort(e.target.value)}
+                >
+                  {cohorts.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-3 gap-2 rounded border border-border p-2.5">
+                <div>
+                  <p className="text-muted-foreground">Learners</p>
+                  <p className="font-semibold text-sm">{cohort?.learner_count ?? 0}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Mean Score</p>
+                  <p className="font-semibold text-sm">{cohort?.mean_score_pct ?? "—"}%</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Completion</p>
+                  <p className="font-semibold text-sm">{cohort?.completion_rate_pct ?? 0}%</p>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Users className="h-4 w-4 text-primary" /> Enrolled Learner Roster

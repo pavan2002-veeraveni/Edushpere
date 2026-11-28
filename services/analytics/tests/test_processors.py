@@ -33,6 +33,41 @@ def test_csv_import_validation_questions_and_errors(client, auth_headers):
     assert len(res_bad.json()["issues"]) >= 3
 
 
+def test_csv_import_validation_enrollments_and_lessons(client, auth_headers):
+    enroll_csv = "email,cohort_code\nalice@edusphere.local,COHORT-2026-Q4\nbad-email,\n"
+    enr_res = client.post(
+        "/internal/v1/imports/csv/validate",
+        json={"import_type": "ENROLLMENTS", "csv_content": enroll_csv},
+        headers=auth_headers,
+    )
+    assert enr_res.status_code == 200
+    assert enr_res.json()["valid"] is False
+    assert enr_res.json()["valid_rows"] == 1
+    assert enr_res.json()["invalid_rows"] == 1
+
+    lessons_csv = (
+        "topic_title,lesson_title,lesson_type,duration_seconds,sort_order\n"
+        "Module 1,Docker Basics,VIDEO,420,1\n"
+        "Module 2,Health Checks,TEXT,300,2\n"
+    )
+    les_res = client.post(
+        "/internal/v1/imports/csv/validate",
+        json={"import_type": "LESSONS", "csv_content": lessons_csv},
+        headers=auth_headers,
+    )
+    assert les_res.status_code == 200
+    assert les_res.json()["valid"] is True
+    assert les_res.json()["valid_rows"] == 2
+
+    missing_cols = client.post(
+        "/internal/v1/imports/csv/validate",
+        json={"import_type": "LESSONS", "csv_content": "wrong_col\nvalue\n"},
+        headers=auth_headers,
+    )
+    assert missing_cols.status_code == 200
+    assert missing_cols.json()["valid"] is False
+
+
 def test_assignment_metadata_validation(client, auth_headers):
     checksum = hashlib.sha256(b"hello world").hexdigest()
     res_ok = client.post(

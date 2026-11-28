@@ -8,6 +8,11 @@ export interface AuthUser {
   permissions?: string[];
   timezone?: string;
   bio?: string | null;
+  notificationPreferences?: {
+    emailEnabled: boolean;
+    inAppEnabled: boolean;
+    calendarEnabled: boolean;
+  } | null;
 }
 
 export interface ApiEnvelope<T> {

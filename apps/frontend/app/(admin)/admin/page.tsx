@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, RefreshCw, ShieldCheck, Users } from "lucide-react";
+import { Activity, BookCheck, PlugZap, RefreshCw, ShieldCheck, Users } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,13 @@ export default function AdminPortalPage() {
     queryKey: ["admin-users", search],
     queryFn: () => lmsService.listUsers(search || undefined)
   });
+  const coursesQ = useQuery({
+    queryKey: ["admin-courses"],
+    queryFn: () => lmsService.listCourses({ mine: true })
+  });
+  const readinessQ = useQuery({ queryKey: ["admin-readiness"], queryFn: lmsService.getSystemReadiness });
+  const integrationsQ = useQuery({ queryKey: ["admin-integrations"], queryFn: lmsService.getIntegrationStatus });
+  const mailQ = useQuery({ queryKey: ["admin-sandbox-mail"], queryFn: lmsService.listSandboxMail });
   const auditQ = useQuery({ queryKey: ["admin-audit"], queryFn: lmsService.auditLogs });
   const jobsQ = useQuery({ queryKey: ["admin-jobs"], queryFn: lmsService.backgroundJobs });
 
@@ -38,6 +45,25 @@ export default function AdminPortalPage() {
       setNotice("User role assignment updated.");
       void queryClient.invalidateQueries({ queryKey: ["admin-users"] });
       void queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
+    }
+  });
+
+  const statusMut = useMutation({
+    mutationFn: ({ userId, status }: { userId: string; status: string }) =>
+      lmsService.updateUserStatus(userId, status),
+    onSuccess: () => {
+      setNotice("User account status updated.");
+      void queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
+    }
+  });
+
+  const publishCourseMut = useMutation({
+    mutationFn: (courseId: string) => lmsService.publishCourse(courseId, "Published via Admin Console"),
+    onSuccess: () => {
+      setNotice("Course published from Admin Console.");
+      void queryClient.invalidateQueries({ queryKey: ["admin-courses"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin-summary"] });
     }
   });
 
@@ -63,13 +89,17 @@ export default function AdminPortalPage() {
     : [];
 
   const users = usersQ.data?.data ?? [];
+  const courses = coursesQ.data?.data ?? [];
+  const integrations = integrationsQ.data?.data ?? [];
+  const mailFiles = mailQ.data?.data?.files ?? [];
+  const readiness = readinessQ.data;
   const logs = auditQ.data?.data ?? [];
   const jobs = jobsQ.data?.data?.jobs ?? [];
 
   return (
     <PortalShell
       title="Administrator Console"
-      subtitle="Platform governance, RBAC role management, cohort analytics, BullMQ jobs, and audit logs."
+      subtitle="Platform governance, RBAC role management, integrations, cohort analytics, BullMQ jobs, and audit logs."
       allowedRoles={["ADMIN"]}
     >
       {notice ? (
@@ -153,6 +183,7 @@ export default function AdminPortalPage() {
             <div className="max-h-60 space-y-2 overflow-y-auto">
               {users.map((u) => {
                 const roles = (u.roles as string[]) ?? [];
+                const isSuspended = u.status !== "ACTIVE";
                 return (
                   <div key={String(u.id)} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2.5 text-xs">
                     <div>
@@ -177,10 +208,108 @@ export default function AdminPortalPage() {
                       <Badge variant={u.status === "ACTIVE" ? "success" : "destructive"}>
                         {String(u.status)}
                       </Badge>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={statusMut.isPending}
+                        onClick={() =>
+                          statusMut.mutate({
+                            userId: String(u.id),
+                            status: isSuspended ? "ACTIVE" : "SUSPENDED"
+                          })
+                        }
+                      >
+                        {isSuspended ? "Activate" : "Suspend"}
+                      </Button>
                     </div>
                   </div>
                 );
               })}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <BookCheck className="h-4 w-4 text-primary" /> Course Oversight & Publishing
+            </CardTitle>
+            <CardDescription>Review and publish courses across the catalog.</CardDescription>
+          </CardHeader>
+          <CardContent className="max-h-64 space-y-2 overflow-y-auto text-xs">
+            {courses.length === 0 ? (
+              <p className="text-muted-foreground">No courses registered.</p>
+            ) : (
+              courses.map((course) => (
+                <div key={course.id} className="flex items-center justify-between rounded border border-border p-2.5">
+                  <div>
+                    <p className="font-medium">{course.title}</p>
+                    <p className="text-muted-foreground">
+                      {course.level} • {course._count?.enrollments ?? 0} learners
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant={course.status === "PUBLISHED" ? "success" : "secondary"}>
+                      {course.status}
+                    </Badge>
+                    {course.status !== "PUBLISHED" ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={() => publishCourseMut.mutate(course.id)}
+                      >
+                        Publish
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <PlugZap className="h-4 w-4 text-primary" /> Service Readiness, Integrations & Sandbox Mail
+            </CardTitle>
+            <CardDescription>Live infrastructure probes and integration adapter status.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs">
+            <div className="flex flex-wrap gap-2">
+              <Badge variant={readiness?.checks?.database === "ok" ? "success" : "destructive"}>
+                PostgreSQL: {readiness?.checks?.database ?? "checking"}
+              </Badge>
+              <Badge variant={readiness?.checks?.redis === "ok" ? "success" : "destructive"}>
+                Redis: {readiness?.checks?.redis ?? "checking"}
+              </Badge>
+              <Badge variant={readiness?.checks?.analytics === "ok" ? "success" : "warning"}>
+                FastAPI Analytics: {readiness?.checks?.analytics ?? "checking"}
+              </Badge>
+            </div>
+            <div className="grid gap-1.5 sm:grid-cols-2">
+              {integrations.map((cfg) => (
+                <div key={String(cfg.id)} className="flex items-center justify-between rounded border border-border p-2">
+                  <span className="font-medium">{String(cfg.provider)}</span>
+                  <Badge variant={cfg.enabled ? "success" : "secondary"}>
+                    {cfg.enabled ? "ENABLED" : "DISABLED"}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-border pt-2">
+              <p className="font-semibold mb-1">Recent Sandbox Emails ({mailFiles.length})</p>
+              {mailFiles.length === 0 ? (
+                <p className="text-muted-foreground">No sandbox emails captured yet.</p>
+              ) : (
+                <div className="max-h-20 overflow-y-auto space-y-1 font-mono text-[11px] text-muted-foreground">
+                  {mailFiles.slice(0, 5).map((file) => (
+                    <p key={file}>{file}</p>
+                  ))}
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>

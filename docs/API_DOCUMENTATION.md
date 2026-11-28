@@ -141,8 +141,11 @@
 | `GET` | `/analytics/learners/:learnerId` | Self / Course Instructor / `ADMIN` | Learner velocity & progress analytics |
 | `GET` | `/analytics/cohorts/:cohortId` | `INSTRUCTOR`, `ADMIN` | Cohort score quartiles & completion metrics |
 | `GET` | `/analytics/at-risk` | `INSTRUCTOR`, `ADMIN` | Deterministic at-risk learner report |
-| `GET` | `/notifications/me` | Auth | List user notifications |
+| `GET` | `/notifications/me` | Auth | List user notifications & unread count |
 | `PATCH` | `/notifications/:id/read` | Owner | Mark notification read |
+| `PATCH` | `/notifications/read-all` | Auth | Mark all user notifications read |
+| `GET` | `/integrations/status` | `ADMIN`, `INSTRUCTOR` | List configured integration modes & metadata |
+| `GET` | `/integrations/sandbox-mail` | `ADMIN` | List recent captured sandbox email/ICS files |
 | `POST` | `/integrations/payments/checkout` | Auth | Create paid-course sandbox checkout session |
 | `POST` | `/integrations/payments/webhook` | HMAC Signature | Process signed payment webhook idempotently |
 | `GET` | `/integrations/files/:storageKey` | Signed HMAC URL | Serve private uploaded/lesson files after verifying expiring HMAC signature |
