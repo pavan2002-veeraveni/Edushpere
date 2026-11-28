@@ -153,35 +153,57 @@ jobs:
       - run: npm ci
       - run: pip install -r services/analytics/requirements.txt
       - run: npx playwright install chromium --with-deps
-      - name: Migrate, seed, build, and boot full stack
+      - name: Migrate, seed, build, boot full stack, and run Playwright E2E
         env:
           NODE_ENV: production
+          PORT: "4000"
           DATABASE_URL: postgresql://postgres:edusphere_ci_pass@localhost:5432/edusphere?schema=public
           REDIS_URL: redis://127.0.0.1:6379
           ANALYTICS_SERVICE_URL: http://127.0.0.1:8000
           ANALYTICS_INTERNAL_TOKEN: ci_internal_token_min_32_characters_long
           NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
           NEXT_PUBLIC_APP_URL: http://localhost:3000
+          CORS_ORIGIN: http://localhost:3000
           COOKIE_SECURE: "false"
         run: |
           npm --workspace=apps/backend run prisma:generate
           npm --workspace=apps/backend run prisma:migrate
           npm --workspace=apps/backend run prisma:seed
           npm run build
-          (cd services/analytics && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 &)
-          (cd apps/backend && node dist/server.js &)
-          (cd apps/backend && node dist/workers/worker.js &)
-          (cd apps/frontend && npm run start &)
+
+          (cd services/analytics && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/analytics.log 2>&1) &
+          P_ANALYTICS=$!
+          (cd apps/backend && node dist/server.js >/tmp/backend.log 2>&1) &
+          P_BACKEND=$!
+          (cd apps/backend && node dist/workers/worker.js >/tmp/worker.log 2>&1) &
+          P_WORKER=$!
+          (cd apps/frontend && npm run start >/tmp/frontend.log 2>&1) &
+          P_FRONTEND=$!
+
+          cleanup() {
+            kill $P_ANALYTICS $P_BACKEND $P_WORKER $P_FRONTEND 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          READY=0
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:4000/api/v1/ready && curl -sf http://127.0.0.1:3000/api/health; then
-              exit 0
+              READY=1
+              break
             fi
             sleep 2
           done
-          echo "Full stack failed readiness probe"
-          exit 1
-      - name: Run Playwright E2E suite
-        run: npx playwright test
+
+          if [ "$READY" -ne 1 ]; then
+            echo "Full stack failed readiness probe"
+            cat /tmp/analytics.log /tmp/backend.log /tmp/worker.log /tmp/frontend.log || true
+            exit 1
+          fi
+
+          npx playwright test || {
+            cat /tmp/analytics.log /tmp/backend.log /tmp/worker.log /tmp/frontend.log || true
+            exit 1
+          }
 
   security-and-docker:
     name: Security Checks & Docker Image Builds
