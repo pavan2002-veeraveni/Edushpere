@@ -1,0 +1,30 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "frontend": {
+      "root": "apps/frontend",
+      "framework": "nextjs"
+    },
+    "backend": {
+      "root": "apps/backend",
+      "entrypoint": "src/server.ts",
+      "buildCommand": "npx prisma generate",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "analytics",
+          "format": "url",
+          "env": "ANALYTICS_SERVICE_URL"
+        }
+      ]
+    },
+    "analytics": {
+      "root": "services/analytics",
+      "entrypoint": "app/main.py"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/v1/:path*", "destination": { "service": "backend" } },
+    { "source": "/(.*)", "destination": { "service": "frontend" } }
+  ]
+}

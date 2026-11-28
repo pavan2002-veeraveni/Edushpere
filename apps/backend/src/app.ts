@@ -37,9 +37,21 @@ export function createApp() {
 
   app.set("trust proxy", 1);
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+  const allowedOrigins = Array.from(
+    new Set(
+      [
+        ...env.CORS_ORIGIN.split(",").map((o) => o.trim()),
+        process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "",
+        process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : "",
+        process.env.VERCEL_PROJECT_PRODUCTION_URL
+          ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+          : ""
+      ].filter(Boolean)
+    )
+  );
   app.use(
     cors({
-      origin: env.CORS_ORIGIN.split(",").map((o) => o.trim()),
+      origin: allowedOrigins,
       credentials: true
     })
   );
@@ -105,7 +117,11 @@ export function createApp() {
   app.get("/api/v1/openapi.json", (_req, res) => {
     res.json(openApiSpec);
   });
-  app.use("/api/v1/docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));
+  app.use(
+    "/api/v1/docs",
+    swaggerUi.serveWithOptions({ redirect: false }),
+    swaggerUi.setup(openApiSpec)
+  );
 
   // Domain Routers
   app.use("/api/v1/auth", authRouter);

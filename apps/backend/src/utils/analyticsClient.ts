@@ -119,7 +119,7 @@ async function postInternal<TReq, TRes>(
 export async function checkAnalyticsHealth(): Promise<boolean> {
   try {
     const res = await fetch(`${env.ANALYTICS_SERVICE_URL}/health`, {
-      signal: AbortSignal.timeout(2000)
+      signal: AbortSignal.timeout(env.ANALYTICS_TIMEOUT_MS)
     });
     return res.ok;
   } catch {

@@ -1,7 +1,5 @@
-import { apiClient, apiRequest } from "@/lib/api-client";
+import { apiClient, apiRequest, resolveApiBaseUrl } from "@/lib/api-client";
 import { CourseSummary, EnrollmentRecord, SubmissionQueueItem } from "@/types/api";
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
 
 export const lmsService = {
   listCourses: (params?: { search?: string; level?: string; category?: string; mine?: boolean; page?: number }) => {
@@ -105,7 +103,7 @@ export const lmsService = {
     success: boolean;
     checks: { database: string; redis: string; analytics: string };
   }> => {
-    const res = await fetch(`${API_BASE_URL}/ready`, { credentials: "include" });
+    const res = await fetch(`${resolveApiBaseUrl()}/ready`, { credentials: "include" });
     return (await res.json()) as {
       success: boolean;
       checks: { database: string; redis: string; analytics: string };

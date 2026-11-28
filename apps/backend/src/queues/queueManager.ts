@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { JobsOptions, Queue } from "bullmq";
 import { env } from "../config/env.js";
 import { prisma } from "../database/prisma.js";
-import { createRedisConnection } from "../database/redis.js";
+import { createRedisConnection, isRedisConfigured } from "../database/redis.js";
 import { logger } from "../utils/logger.js";
 import { incrementMetric } from "../utils/metrics.js";
 
@@ -67,7 +67,7 @@ export async function enqueueJob(
     update: {}
   });
 
-  if (env.NODE_ENV === "test") {
+  if (env.NODE_ENV === "test" || !isRedisConfigured()) {
     incrementMetric("jobs_enqueued_total");
     return jobId;
   }
